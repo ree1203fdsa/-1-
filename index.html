@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>3D Flight Simulator</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; }
+        #hud {
+            position: absolute; top: 20px; left: 20px;
+            color: #00ff00; font-family: 'Courier New', Courier, monospace;
+            background: rgba(0, 0, 0, 0.5); padding: 15px; border-radius: 8px;
+            pointer-events: none; /* 클릭 방해 금지 */
+        }
+        .warning { color: red; font-weight: bold; animation: blink 0.5s infinite; }
+        @keyframes blink { 50% { opacity: 0; } }
+    </style>
+</head>
+<body>
+
+<div id="hud">
+    <h2>FLIGHT DATA</h2>
+    <p>AIRSPEED: <span id="ui-speed">0</span> KTS</p>
+    <p>ALTITUDE: <span id="ui-alt">0</span> FT</p>
+    <p>STATUS: <span id="ui-status">NORMAL</span></p>
+    <hr>
+    <h3>CONTROLS</h3>
+    <ul>
+        <li>W / S : Throttle (Speed)</li>
+        <li>↑ / ↓ : Pitch (Up/Down)</li>
+        <li>← / → : Roll (Left/Right)</li>
+        <li>Q / E : Rudder (Yaw)</li>
+    </ul>
+</div>
+
+<script type="importmap">
+    {
+        "imports": {
+            "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+            "three/examples/jsm/loaders/GLTFLoader": "https://unpkg.com/three@0.160.0/examples/jsm/loaders/GLTFLoader.js"
+        }
+    }
+</script>
+
+<script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader';
+
+    // 1. 씬 및 카메라 설정
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87ceeb); // 하늘색
+
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 20000);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    // 조명 추가
+    const sun = new THREE.DirectionalLight(0xffffff, 1);
+    sun.position.set(5, 10, 7);
+    scene.add(sun);
+    scene.add(new THREE.AmbientLight(0x404040));
+
+    // 바닥 (바다/땅)
+    const ground = new THREE.Mesh(
+        new THREE.PlaneGeometry(10000, 10000),
+        new THREE.MeshStandardMaterial({ color: 0x2244aa })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    scene.add(ground);
+
+    // 2. 비행기 데이터 및 객체
+    let airplane = new THREE.Group(); // 실제 모델 로드 전까지 사용할 그룹
+    
+    // 임시 비행기 몸체 (실제 모델이 없을 때 시각화)
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1, 0.5, 3), new THREE.MeshStandardMaterial({color: 0xffffff}));
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(4, 0.1, 1), new THREE.MeshStandardMaterial({color: 0xffffff}));
+    airplane.add(body, wing);
+    scene.add(airplane);
+    airplane.position.y = 10;
+
+    const stats = {
+        speed: 0, targetSpeed: 0, altitude: 10,
+        pitch: 0, roll: 0, yaw: 0
+    };
+
+    const keys = {};
+    window.addEventListener('keydown', (e) => keys[e.code] = true);
+    window.addEventListener('keyup', (e) => keys[e.code] = false);
+
+    // 3. 루프 및 물리 계산
+    function animate() {
+        requestAnimationFrame(animate);
+
+        // 조작 로직
+        if (keys['KeyW']) stats.targetSpeed += 0.2;
+        if (keys['KeyS']) stats.targetSpeed -= 0.2;
+        if (keys['ArrowUp']) stats.pitch += 0.01;
+        if (keys['ArrowDown']) stats.pitch -= 0.01;
+        if (keys['ArrowLeft']) stats.roll += 0.02;
+        if (keys['ArrowRight']) stats.roll -= 0.02;
+        if (keys['KeyQ']) stats.yaw += 0.01;
+        if (keys['KeyE']) stats.yaw -= 0.01;
+
+        // 물리 적용
+        stats.speed += (stats.targetSpeed - stats.speed) * 0.05;
+        stats.speed = Math.max(0, stats.speed); // 속도는 0 이하로 안 내려감
+
+        airplane.rotation.x = stats.pitch;
+        airplane.rotation.z = stats.roll;
+        airplane.rotation.y += stats.yaw;
+
+        // 실제 이동
+        airplane.translateZ(stats.speed * 0.1);
+        
+        // 고도 계산 (피치와 속도에 비례)
+        airplane.position.y += Math.sin(-stats.pitch) * (stats.speed * 0.1);
+        if (airplane.position.y < 0) airplane.position.y = 0;
+
+        // UI 업데이트
+        document.getElementById('ui-speed').innerText = Math.floor(stats.speed * 10);
+        document.getElementById('ui-alt').innerText = Math.floor(airplane.position.y * 10);
+
+        // 카메라 추적
+        const cameraOffset = new THREE.Vector3(0, 5, -15).applyQuaternion(airplane.quaternion);
+        camera.position.copy(airplane.position).add(cameraOffset);
+        camera.lookAt(airplane.position);
+
+        renderer.render(scene, camera);
+    }
+
+    animate();
+
+    // 창 크기 조절 대응
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+</script>
+</body>
+</html>
